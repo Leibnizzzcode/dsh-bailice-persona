@@ -1,0 +1,15 @@
+# Dependencies and pack output
+node_modules/
+*.tgz
+
+# Runtime state and probe logs (never publish)
+*-state.json
+*-probe.log
+.runtime/
+*.tmp-*
+
+# Local editor / OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

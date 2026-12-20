@@ -1,0 +1,13 @@
+# dsh-bailice-persona — 为 DSH 顶层会话挂载柏.Ice 人格与界面品牌。
+#
+# 插件在 agent 作用域里覆盖 deployment:persona-prefix：
+#   - 新会话在首轮开始前就带上柏.Ice 的人格；
+#   - 已存在的顶层会话在下一轮系统提示词组装时拿到更新；
+#   - 子代理会话跳过，不把柏.Ice 人格带进后台任务。
+#
+# 记忆由「柏.Ice 主会话」的真实对话历史承载，不再注入人工记忆快照。
+# 本文件只做挂载；人格与生命周期逻辑在 index.js，界面 slot 在 client.js。
+
+- insert:
+    - id: dsh-bailice-persona
+      name: dsh-bailice-persona

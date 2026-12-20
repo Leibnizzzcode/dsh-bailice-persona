@@ -1,0 +1,62 @@
+{
+  "name": "dsh-bailice-persona",
+  "version": "2.0.0",
+  "description": "柏.Ice 人格与品牌层：为 DeepSeek Harness 顶层会话注入可自定义的人格，把输入提示、侧边栏与首屏换成柏.Ice；可选上下文快满时自动换会接力，以及默认关闭的自主时间和视觉只读/评论工具。",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "persona",
+    "bailice",
+    "desktop-pet"
+  ],
+  "type": "module",
+  "icon": "./icon.png",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check index.js && node --check client.js"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.png"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.png",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE",
+    "locale/*.json",
+    "docs/*.md",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "author": "Leibnizzzcode",
+  "license": "MIT",
+  "homepage": "https://github.com/Leibnizzzcode/dsh-bailice-persona#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Leibnizzzcode/dsh-bailice-persona.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Leibnizzzcode/dsh-bailice-persona/issues"
+  }
+}
