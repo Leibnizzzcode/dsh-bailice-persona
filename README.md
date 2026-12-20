@@ -24,8 +24,8 @@
 
 ### 在 DSH 里安装
 
-1. 把本目录（`dsh-bailice-persona`）放到任意位置；开发时建议与源码目录保持一致。
-2. 在 DSH Desktop 中打开 **Plugins → Add plugin**，选择这个目录；或者让 DSH 用 `plugin_manager` 的 `install_bundle` 安装本目录的绝对路径。
+1. 获取源码：直接 `git clone https://github.com/Leibnizzzcode/dsh-bailice-persona.git`，或从 GitHub Releases 下载 `v2.0.0` 的源码压缩包并解压。不需要安装任何依赖，不需要旧桌宠。
+2. 在 DSH Desktop 中打开 **Plugins → Add plugin**，选择解压后的 `dsh-bailice-persona` 目录；或者让 DSH 用 `plugin_manager` 的 `install_bundle` 安装本目录的绝对路径。
 3. 确认插件已启用，然后**新开一个会话**（已有顶层会话在下一轮组装系统提示词时也会拿到人格）。
 4. 如果之前装过 1.x 版本并已有主会话状态，升级后会从旧插件目录复制那两个状态文件到数据目录，不需要重新绑定。
 
@@ -33,7 +33,7 @@
 
 ### 配置
 
-所有字段都是可选的，可以在 DSH 的插件配置界面里改，也可以在 profile 自己的配置层里给这个插件加 `config`：
+所有字段都是可选的，默认值如下。2.0 为了让插件保持零依赖，没有导出 Schemastery 配置 schema，因此目前是在 profile 自己的配置层（`cordis.patch.yml`）里给这个插件加 `config` 后重启 DSH，而不是在图形表单里改：
 
 ```yaml
 - id: dsh-bailice-persona
