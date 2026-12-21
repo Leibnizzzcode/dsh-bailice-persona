@@ -4,6 +4,12 @@
 
 `icon.png` is the application icon inherited from the original 大肥鱼桌宠 project (`sprites/icon.png`) and is redistributed here without visual modification. The same artwork is also embedded as a data URI in `client.js`.
 
+## Bundled desktop pet runtime (`pet-runtime/`)
+
+The Windows release asset `dsh-bailice-persona-pet-runtime-win-x64-2.1.0.zip`, and the full release archive, include a PyInstaller `onedir` build of the original 大肥鱼桌宠 desktop application. Its `桌宠.py`, `ui_console.py`, and supporting modules and artwork are copied from that project under the MIT License below. The bundled build additionally adds only: (a) a `quit` command handled by the existing single-instance pipe, so the plugin can stop the pet process it launched; and (b) an optional `BAILICE_PET_DATA_DIR` environment override so an existing user data directory can be reused.
+
+The frozen runtime contains third-party components, including Python, PySide6/Qt, requests, mss, and PyInstaller bootloader components. They remain under their respective licenses; license notices shipped inside the runtime (for example under `_internal/assets/icons` and `_internal/*.dist-info`) are kept intact. Qt/PySide6 are available under LGPLv3/GPLv3/commercial terms; this repository's MIT License applies only to the plugin's own code, not to those components. The runtime archive is provided as-is for use with this plugin; users who redistribute it should review the third-party notices bundled with it.
+
 ```
 MIT License
 

@@ -13,6 +13,8 @@
 
 import http from 'node:http'
 import https from 'node:https'
+import net from 'node:net'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, copyFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -34,6 +36,10 @@ const AUTONOMY_DEFAULT_INTERVAL_MINUTES = 5
 const AUTONOMY_TICK_MS = 5000
 const XHS_BRIDGE_DEFAULT_URL = 'http://127.0.0.1:17891'
 const XHS_BRIDGE_TIMEOUT_MS = 150000
+const PET_DEFAULT_INSTANCE_KEY = 'dafeiyu-pet-whale-single-instance'
+const PET_BUNDLED_EXECUTABLE = 'pet-runtime/大肥鱼桌宠.exe'
+const PET_QUIT_TIMEOUT_MS = 1200
+const PET_EXIT_TIMEOUT_MS = 5000
 
 const DISPLAY_NAME = '柏.Ice'
 
@@ -95,6 +101,8 @@ function normalizeConfig(raw) {
   const hasCustomDataDir = typeof input.dataDir === 'string' && Boolean(input.dataDir.trim())
   const dataDir = resolveUserPath(hasCustomDataDir ? input.dataDir : defaultDataDir())
   const xhsTokenRaw = typeof input.xhsTokenPath === 'string' ? input.xhsTokenPath.trim() : ''
+  const petDataRaw = typeof input.petDataDir === 'string' ? input.petDataDir.trim() : ''
+  const petDataDir = petDataRaw ? resolveUserPath(petDataRaw) : ''
   return {
     personaEnabled: typeof input.personaEnabled === 'boolean' ? input.personaEnabled : true,
     persona: typeof input.persona === 'string' && input.persona.trim() ? input.persona : BAILICE_PERSONA,
@@ -108,7 +116,16 @@ function normalizeConfig(raw) {
 
     xhsEnabled: typeof input.xhsEnabled === 'boolean' ? input.xhsEnabled : false,
     xhsBridgeUrl: typeof input.xhsBridgeUrl === 'string' && input.xhsBridgeUrl.trim() ? input.xhsBridgeUrl.trim() : XHS_BRIDGE_DEFAULT_URL,
-    xhsTokenPath: xhsTokenRaw ? resolveUserPath(xhsTokenRaw) : join(dataDir, '.bailice-bridge-token'),
+    xhsTokenPath: xhsTokenRaw ? resolveUserPath(xhsTokenRaw) : join(petDataDir || dataDir, '.bailice-bridge-token'),
+
+    // 桌宠是可选进程：本体没装/没随包附带时只跳过启动，绝不影响人格和其他功能。
+    petEnabled: typeof input.petEnabled === 'boolean' ? input.petEnabled : true,
+    petExecutable: typeof input.petExecutable === 'string' ? input.petExecutable.trim() : '',
+    petScript: typeof input.petScript === 'string' ? input.petScript.trim() : '',
+    petArgs: Array.isArray(input.petArgs) ? input.petArgs.filter((item) => typeof item === 'string') : [],
+    petCwd: typeof input.petCwd === 'string' ? input.petCwd.trim() : '',
+    petDataDir,
+    petInstanceKey: typeof input.petInstanceKey === 'string' && input.petInstanceKey.trim() ? input.petInstanceKey.trim() : PET_DEFAULT_INSTANCE_KEY,
 
     dataDir,
     // 旧版状态只属于默认数据目录；不要把它复制进一个全新配置的 dataDir。
@@ -343,6 +360,118 @@ function registerXhsTools(ctx, settings) {
       })
       return commentText(result)
     },
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 可选：由插件生命周期管理本机桌宠
+// ---------------------------------------------------------------------------
+
+function resolvePetLaunch(cfg, platform = process.platform) {
+  if (platform !== 'win32') return { error: '桌宠运行时目前只支持 Windows，已跳过启动' }
+  const configured = Boolean(cfg.petExecutable)
+  const executable = configured
+    ? resolveUserPath(cfg.petExecutable)
+    : join(PACKAGE_DIR, PET_BUNDLED_EXECUTABLE)
+  if (!existsSync(executable)) {
+    return {
+      error: configured
+        ? `petExecutable 不存在：${executable}`
+        : `没有随包附带桌宠运行时，也没有配置 petExecutable（可放在 ${join(PACKAGE_DIR, PET_BUNDLED_EXECUTABLE)}）`,
+    }
+  }
+  let script = ''
+  if (cfg.petScript) {
+    script = resolveUserPath(cfg.petScript)
+    if (!existsSync(script)) return { error: `petScript 不存在：${script}` }
+  }
+  let cwd = script ? dirname(script) : dirname(executable)
+  if (cfg.petCwd) {
+    cwd = resolveUserPath(cfg.petCwd)
+    if (!existsSync(cwd)) return { error: `petCwd 不存在：${cwd}` }
+  }
+  return { executable, args: [...cfg.petArgs, ...(script ? [script] : [])], cwd }
+}
+
+/** 向旧桌宠/打包运行时立起的本机单实例服务发 quit；它退出前会保存位置和账本。 */
+function requestPetQuit(instanceKey, timeoutMs = PET_QUIT_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    let settled = false
+    let timer
+    const socket = net.createConnection(`\\\\.\\pipe\\${instanceKey}`)
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      socket.destroy()
+      resolve(value)
+    }
+    timer = setTimeout(() => finish(false), timeoutMs)
+    timer.unref?.()
+    socket.once('connect', () => {
+      socket.end('quit', 'utf8', () => finish(true))
+    })
+    socket.once('error', () => finish(false))
+    socket.once('close', () => finish(false))
+  })
+}
+
+function waitForPetExit(child, timeoutMs) {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    let settled = false
+    let timer
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      child.off('exit', onExit)
+      resolve(value)
+    }
+    const onExit = () => finish(true)
+    timer = setTimeout(() => finish(false), timeoutMs)
+    timer.unref?.()
+    child.once('exit', onExit)
+  })
+}
+
+function terminatePetTree(child) {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32') {
+      try {
+        child.kill('SIGTERM')
+      } catch {
+        // 已经退出。
+      }
+      resolve()
+      return
+    }
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      resolve()
+    }
+    try {
+      // .venv 的 pythonw.exe 是启动器，实际窗口在子进程里；必须按进程树收尾。
+      const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      killer.once('error', () => {
+        try {
+          child.kill('SIGKILL')
+        } catch {
+          // 已经退出。
+        }
+        finish()
+      })
+      killer.once('exit', finish)
+    } catch {
+      try {
+        child.kill('SIGKILL')
+      } catch {
+        // 已经退出。
+      }
+      finish()
+    }
   })
 }
 
@@ -739,7 +868,101 @@ export function apply(ctx, rawConfig) {
     void autonomyTick()
   }
 
-  ctx.logger.info(`bailice-persona: 已加载（人格 ${cfg.personaEnabled ? '开' : '关'}，自动换会 ${cfg.handoffEnabled ? '开' : '关'}，自主时间 ${cfg.autonomyEnabled ? '开' : '关'}，小红书桥 ${cfg.xhsEnabled ? '开' : '关'}）`)
+  // -------------------------------------------------------------------------
+  // 可选：桌宠进程随插件启用而启动，随插件禁用/卸载而退出
+  // -------------------------------------------------------------------------
+
+  let petChild = null
+  let petOwned = false
+  let petRetryTimer = null
+  let petStopping = false
+  let petLaunching = false
+  let petAttempts = 0
+  let petSkipLogged = false
+
+  const launchPet = async () => {
+    if (!cfg.petEnabled || petStopping || petLaunching) return
+    const plan = resolvePetLaunch(cfg)
+    if (!plan.executable) {
+      if (!petSkipLogged) {
+        petSkipLogged = true
+        ctx.logger.info(`bailice-persona: ${plan.error}`)
+      }
+      return
+    }
+    petLaunching = true
+    try {
+      // 先请已经在跑的旧实例正常退出，避免单实例机制让刚派生出来的那只见不到窗口。
+      const hadInstance = await requestPetQuit(cfg.petInstanceKey)
+      if (hadInstance) await new Promise((resolve) => setTimeout(resolve, 400))
+      if (petStopping) return
+      petAttempts += 1
+      const startedAt = Date.now()
+      const child = spawn(plan.executable, plan.args, {
+        cwd: plan.cwd,
+        windowsHide: true,
+        stdio: 'ignore',
+        env: { ...process.env, ...(cfg.petDataDir ? { BAILICE_PET_DATA_DIR: cfg.petDataDir } : {}) },
+      })
+      petChild = child
+      petOwned = true
+      ctx.logger.info(`bailice-persona: 已启动桌宠（PID ${child.pid ?? '未知'}）`)
+      child.once('error', (error) => {
+        if (petChild === child) petChild = null
+        if (!petStopping) ctx.logger.warn(`bailice-persona: 启动桌宠失败：${report(error)}`)
+      })
+      child.once('exit', (code, signal) => {
+        if (petChild === child) petChild = null
+        if (petStopping) return
+        // 旧实例还没退干净时，新进程会按单实例约定把 show 发过去后立刻以 0 退出。
+        if (code === 0 && Date.now() - startedAt < 1500 && petAttempts < 4) {
+          petRetryTimer = setTimeout(() => {
+            petRetryTimer = null
+            void launchPet()
+          }, 600)
+          petRetryTimer.unref?.()
+          return
+        }
+        ctx.logger.info(`bailice-persona: 桌宠已退出（code ${code ?? 'null'}，signal ${signal ?? 'null'}）`)
+      })
+    } catch (error) {
+      ctx.logger.warn(`bailice-persona: 启动桌宠失败：${report(error)}`)
+    } finally {
+      petLaunching = false
+    }
+  }
+
+  const stopPet = async () => {
+    petStopping = true
+    if (petRetryTimer) {
+      clearTimeout(petRetryTimer)
+      petRetryTimer = null
+    }
+    if (!petOwned) return
+    const child = petChild
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      // 启动器可能先退出、把实际窗口留给子进程；仍向单实例服务发一次正常退出。
+      await requestPetQuit(cfg.petInstanceKey)
+      petChild = null
+      return
+    }
+    await requestPetQuit(cfg.petInstanceKey)
+    let exited = await waitForPetExit(child, PET_EXIT_TIMEOUT_MS)
+    if (!exited) {
+      ctx.logger.warn('bailice-persona: 桌宠没有响应退出请求，正在结束它所在的进程树')
+      await terminatePetTree(child)
+      exited = await waitForPetExit(child, 2000)
+    }
+    petChild = null
+    ctx.logger.info(exited ? 'bailice-persona: 桌宠已随插件停用而退出' : 'bailice-persona: 桌宠停止超时')
+  }
+
+  ctx.effect(() => {
+    void launchPet()
+    return stopPet
+  }, 'bailice-persona: plugin-owned desktop pet')
+
+  ctx.logger.info(`bailice-persona: 已加载（人格 ${cfg.personaEnabled ? '开' : '关'}，自动换会 ${cfg.handoffEnabled ? '开' : '关'}，自主时间 ${cfg.autonomyEnabled ? '开' : '关'}，小红书桥 ${cfg.xhsEnabled ? '开' : '关'}，桌宠托管 ${cfg.petEnabled ? '开' : '关'}）`)
 
   ctx.effect(() => async () => {
     if (autonomyTimer) clearInterval(autonomyTimer)

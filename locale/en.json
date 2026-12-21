@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Bai.Ice persona & branding",
-    "description": "Gives top-level sessions the personality and voice of Bai.Ice (柏.Ice), plus Bai.Ice branding in the input hint, first-screen title and sidebar. When context nears the limit it can hand off to a new main session and recall the previous one via native DSH session references. Optional low-frequency autonomy (off by default) and three Xiaohongshu tools backed by a local bridge (off by default). No dependency on the old desktop pet; native tools and approvals stay unchanged."
+    "title": "Bai.Ice persona, branding & desktop pet",
+    "description": "Gives top-level sessions the personality and voice of Bai.Ice (柏.Ice), plus Bai.Ice branding in the input hint, first-screen title and sidebar. The Windows release bundles a desktop pet that starts automatically when the plugin is enabled and exits when the plugin is disabled; no legacy desktop icon is needed. When context nears the limit it can hand off to a new main session and recall the previous one via native DSH session references. Optional low-frequency autonomy (off by default) and three Xiaohongshu tools backed by a local bridge (off by default). Native tools and approvals stay unchanged."
   }
 }

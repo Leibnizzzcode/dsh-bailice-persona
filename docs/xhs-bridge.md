@@ -5,7 +5,7 @@
 ## 连接与鉴权
 
 - 默认地址：`http://127.0.0.1:17891`（配置项 `xhsBridgeUrl`）。
-- 默认 token 文件：`<dataDir>/.bailice-bridge-token`（配置项 `xhsTokenPath`）；插件每次调用都会重新读取文件并 `trim()`。
+- 默认 token 文件：未设置 `petDataDir` 时是 `<dataDir>/.bailice-bridge-token`；设置 `petDataDir` 后默认跟随为 `<petDataDir>/.bailice-bridge-token`（均可用 `xhsTokenPath` 显式覆盖）。随包桌宠的默认 token 在其数据目录（通常是 `%APPDATA%\大肥鱼桌宠`）下。插件每次调用都会重新读取文件并 `trim()`。
 - 每个请求都是 `POST`，`Content-Type: application/json; charset=utf-8`，并带 `X-Bailice-Token: <token>`。
 - 插件单次请求超时 150 秒；连接失败、非 JSON 响应、HTTP 错误都转成给模型的文字结果，不会抛出到宿主。
 - 桥必须只监听回环地址，拒绝来源不明的请求；token 是 bearer secret，不要提交到仓库或发给别人。
@@ -76,9 +76,9 @@
 
 插件只有在 `posted === true` 时才告诉模型评论已发出；否则明确说「评论没有发出去」，由模型如实告知用户。`text` 的长度、内容与登录校验由桥最终把关；插件的工具描述是给模型的行为约束，不是安全边界。
 
-## 旧桌宠的最小配合方式
+## 桌宠桥的最小配合方式
 
-旧桌宠本体不是本插件的依赖。若要复用旧桌宠已经启动的浏览器登录态，让它的桥：
+桌宠桥由桌宠进程提供，不是插件宿主 JS 的组成部分。若要复用桌宠已经启动的浏览器登录态，让它的桥：
 
 1. 启动时生成随机 token，写到 `xhsTokenPath` 指向的文件（仅当前用户可读）；
 2. 在 `127.0.0.1:17891` 暴露上面三个 JSON 端点，校验 `X-Bailice-Token`；

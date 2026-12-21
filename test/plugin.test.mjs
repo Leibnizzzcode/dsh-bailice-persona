@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
@@ -316,5 +316,69 @@ test('xhs tools are opt-in and proxy through the configured token-protected brid
   } finally {
     await new Promise((resolve) => server.close(resolve))
     await harness.cleanup()
+  }
+})
+
+test('desktop pet starts with the plugin and exits through the single-instance quit bridge on dispose', async () => {
+  const markerDir = mkdtempSync(join(tmpdir(), 'bailice-pet-marker-'))
+  const readyPath = join(markerDir, 'ready')
+  const quitPath = join(markerDir, 'quit')
+  const key = `bailice-persona-test-${process.pid}-${Date.now()}`
+  const pipePath = '\\\\.\\pipe\\' + key
+  const petScript = [
+    "const net=require('net'),fs=require('fs');",
+    `const pipe=${JSON.stringify(pipePath)};`,
+    `const ready=${JSON.stringify(readyPath)},quit=${JSON.stringify(quitPath)};`,
+    'const server=net.createServer(sock=>{let buf="";sock.on("data",chunk=>{buf+=chunk;if(buf.includes("quit")){sock.end("bye");server.close();fs.writeFileSync(quit,"quit");setTimeout(()=>process.exit(0),80)}})});',
+    'server.listen(pipe,()=>fs.writeFileSync(ready,"ready"));',
+    'setInterval(()=>{},1000);',
+  ].join('')
+  const harness = makeHarness()
+  try {
+    apply(harness.ctx, {
+      dataDir: harness.dataDir,
+      petEnabled: true,
+      petExecutable: process.execPath,
+      petArgs: ['-e', petScript],
+      petCwd: markerDir,
+      petInstanceKey: key,
+    })
+    const deadline = Date.now() + 5000
+    while (!existsSync(readyPath) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.equal(existsSync(readyPath), true, 'fake pet should have been spawned by the plugin')
+    assert.equal(harness.logs.some(([, message]) => message.includes('已启动桌宠')), true)
+    await harness.cleanup()
+    assert.equal(existsSync(quitPath), true, 'disposing the plugin should send quit to the pet')
+    assert.equal(harness.logs.some(([, message]) => message.includes('桌宠已随插件停用而退出')), true)
+  } finally {
+    rmSync(markerDir, { recursive: true, force: true })
+  }
+})
+
+test('disabling the desktop pet option neither spawns nor stops unrelated pet processes', async () => {
+  const markerDir = mkdtempSync(join(tmpdir(), 'bailice-pet-disabled-'))
+  const readyPath = join(markerDir, 'ready')
+  const key = `bailice-persona-test-disabled-${process.pid}-${Date.now()}`
+  const petScript = [
+    "const net=require('net'),fs=require('fs');",
+    `const pipe=${JSON.stringify('\\\\.\\pipe\\' + key)};`,
+    `net.createServer(()=>{}).listen(pipe,()=>fs.writeFileSync(${JSON.stringify(readyPath)},"ready"));`,
+    'setInterval(()=>{},1000);',
+  ].join('')
+  const harness = makeHarness()
+  try {
+    apply(harness.ctx, {
+      dataDir: harness.dataDir,
+      petEnabled: false,
+      petExecutable: process.execPath,
+      petArgs: ['-e', petScript],
+      petInstanceKey: key,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    assert.equal(existsSync(readyPath), false)
+    assert.equal(harness.logs.some(([, message]) => message.includes('已启动桌宠')), false)
+  } finally {
+    await harness.cleanup()
+    rmSync(markerDir, { recursive: true, force: true })
   }
 })
